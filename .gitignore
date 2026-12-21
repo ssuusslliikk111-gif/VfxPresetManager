@@ -1,0 +1,18 @@
+# Сборка и служебные каталоги .NET / Visual Studio
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.cache
+
+# Готовые переносные сборки (публикуются через GitHub Releases)
+VfxManager_Ready/
+VfxManager_Portable/
+
+# Локальные данные времени выполнения
+*.db
+*.db-shm
+*.db-wal
+logs/
+app_state.json

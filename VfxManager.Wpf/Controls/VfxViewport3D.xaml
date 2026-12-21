@@ -1,0 +1,50 @@
+<UserControl x:Class="VfxManager.Wpf.Controls.VfxViewport3D"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="#0C0C10"
+             ClipToBounds="True">
+
+    <Grid x:Name="RootGrid"
+          Background="#0C0C10"
+          MouseLeftButtonDown="RootGrid_MouseLeftButtonDown"
+          MouseLeftButtonUp="RootGrid_MouseLeftButtonUp"
+          MouseMove="RootGrid_MouseMove"
+          MouseWheel="RootGrid_MouseWheel"
+          Cursor="SizeAll">
+
+        <Viewport3D x:Name="MainViewport3D" IsHitTestVisible="False">
+            <Viewport3D.Camera>
+                <PerspectiveCamera x:Name="OrbitCamera"
+                                   Position="0,3.2,8.5"
+                                   LookDirection="0,-0.25,-1"
+                                   UpDirection="0,1,0"
+                                   FieldOfView="45"/>
+            </Viewport3D.Camera>
+
+            <ModelVisual3D>
+                <ModelVisual3D.Content>
+                    <Model3DGroup x:Name="SceneRootGroup">
+                        <AmbientLight Color="#383844"/>
+                        <DirectionalLight Color="#C8D0DC" Direction="-0.6,-1,-0.5"/>
+                        <PointLight x:Name="CorePointLight" Color="#B8FF00" Position="0,1.5,0" Range="14" ConstantAttenuation="0.6"/>
+                    </Model3DGroup>
+                </ModelVisual3D.Content>
+            </ModelVisual3D>
+        </Viewport3D>
+
+        <!-- Подсказка управления 3D-камерой -->
+        <Border HorizontalAlignment="Left"
+                VerticalAlignment="Bottom"
+                Margin="8"
+                Background="#BB0E0E10"
+                BorderBrush="#44FFFFFF"
+                BorderThickness="1"
+                Padding="7,3"
+                IsHitTestVisible="False">
+            <TextBlock Text="3D VIEWPORT // ЛКМ: ВРАЩЕНИЕ КАМЕРЫ · КОЛЕСО: ЗУМ"
+                       Foreground="#B8FF00"
+                       FontFamily="Consolas"
+                       FontSize="10"/>
+        </Border>
+    </Grid>
+</UserControl>

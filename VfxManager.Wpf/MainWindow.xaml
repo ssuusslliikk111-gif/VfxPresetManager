@@ -1,0 +1,733 @@
+<Window x:Class="VfxManager.Wpf.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="VFX PRESET MANAGER"
+        Icon="Assets/app_icon.ico"
+        Width="1320"
+        Height="860"
+        MinWidth="1060"
+        MinHeight="740"
+        AllowDrop="True"
+        Drop="Window_Drop"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource PaperBgBrush}">
+
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+    </Window.Resources>
+
+    <DockPanel>
+        <!-- Верхняя панель меню -->
+        <Border DockPanel.Dock="Top" Background="{StaticResource SurfaceBgBrush}" BorderBrush="{StaticResource InkBlackBrush}" BorderThickness="0,0,0,2">
+            <DockPanel LastChildFill="False">
+                <Menu Style="{StaticResource BrutalistMenuStyle}" Padding="8,4">
+                    <MenuItem Header="_ФАЙЛ">
+                        <MenuItem Header="Обновить каталог (F5)" Command="{Binding RefreshCommand}"/>
+                        <Separator/>
+                        <MenuItem Header="Экспорт в JSON..." Command="{Binding ExportJsonCommand}"/>
+                        <MenuItem Header="Импорт из JSON..." Command="{Binding ImportJsonCommand}"/>
+                        <Separator/>
+                        <MenuItem Header="Сканировать папку Unity / UE5..." Command="{Binding ScanFolderCommand}"/>
+                        <MenuItem Header="Экспорт кода в Unity / UE5..." Click="ExportCodeButton_Click"/>
+                        <MenuItem Header="Импорт из Unity (.prefab / .cs) / UE5 (.hlsl)..." Command="{Binding ImportEngineCodeCommand}"/>
+                        <MenuItem Header="Сохранить 512×512 PNG-маску..." Command="{Binding ExportPngMaskCommand}"/>
+                        <Separator/>
+                        <MenuItem Header="Открыть Swagger API" Command="{Binding OpenSwaggerCommand}"/>
+                        <Separator/>
+                        <MenuItem Header="Выход" Click="ExitMenuItem_Click"/>
+                    </MenuItem>
+                    <MenuItem Header="_ПРАВКА">
+                        <MenuItem Header="Новый пресет" Command="{Binding NewPresetCommand}"/>
+                        <MenuItem Header="Сохранить пресет" Command="{Binding SavePresetCommand}"/>
+                        <MenuItem Header="Удалить выбранный" Command="{Binding DeletePresetCommand}"/>
+                        <Separator/>
+                        <MenuItem Header="Отменить последнее изменение (Undo)" Command="{Binding UndoCommand}"/>
+                        <MenuItem Header="Сбросить фильтры" Command="{Binding ResetFiltersCommand}"/>
+                    </MenuItem>
+                    <MenuItem Header="_СПРАВКА">
+                        <MenuItem Header="О курсовом проекте..." Click="AboutMenuItem_Click"/>
+                    </MenuItem>
+                </Menu>
+
+                <!-- Индикатор API справа -->
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <Border Background="{StaticResource InkBlackBrush}" Padding="10,4" Margin="0,0,8,0">
+                        <TextBlock Text="{Binding ApiStatusLabel}"
+                                   Foreground="{StaticResource AcidLimeBrush}"
+                                   FontFamily="{StaticResource MonoFont}"
+                                   FontWeight="Bold"
+                                   FontSize="11"/>
+                    </Border>
+                    <Button Content="SWAGGER ↗"
+                            Command="{Binding OpenSwaggerCommand}"
+                            Background="{StaticResource SurfaceBgBrush}"
+                            Foreground="{StaticResource InkBlackBrush}"
+                            BorderBrush="{StaticResource InkBlackBrush}"
+                            BorderThickness="2"
+                            Padding="8,3"
+                            FontFamily="{StaticResource MonoFont}"
+                            FontWeight="Bold"
+                            FontSize="11"
+                            Cursor="Hand"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Нижняя строка состояния -->
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource InkBlackBrush}" Padding="14,7">
+            <TextBlock Text="{Binding StatusMessage}"
+                       Foreground="{StaticResource SurfaceBgBrush}"
+                       FontFamily="{StaticResource MonoFont}"
+                       FontSize="12"/>
+        </Border>
+
+        <!-- Основная рабочая область -->
+        <Grid Margin="16,14,16,16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- Бруталистская шапка -->
+            <Grid Grid.Row="0" Margin="0,0,0,14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Grid.Column="0"
+                           Text="VFX PRESET MANAGER"
+                           FontFamily="{StaticResource UiFont}"
+                           FontSize="28"
+                           FontWeight="Black"
+                           VerticalAlignment="Center"
+                           Foreground="{StaticResource InkBlackBrush}"/>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Background="{StaticResource InkBlackBrush}" Padding="14,8" Margin="0,0,10,0">
+                        <TextBlock Text="{Binding PresetsCountLabel}"
+                                   Foreground="{StaticResource SurfaceBgBrush}"
+                                   FontFamily="{StaticResource MonoFont}"
+                                   FontWeight="Bold"
+                                   FontSize="14"/>
+                    </Border>
+                    <Button Content="О ПРОЕКТЕ"
+                            Style="{StaticResource BrutalistSecondaryButtonStyle}"
+                            Click="AboutMenuItem_Click"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- Две колонки: Каталог слева, Инспектор + Монитор нагрузки справа -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="430" MinWidth="360"/>
+                    <ColumnDefinition Width="18"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- ЛЕВАЯ ПАНЕЛЬ: КАТАЛОГ И ФИЛЬТРЫ -->
+                <Grid Grid.Column="0">
+                    <Border Background="{StaticResource InkBlackBrush}" Margin="4,4,-4,-4"/>
+                    <Border Background="{StaticResource SurfaceBgBrush}" BorderBrush="{StaticResource InkBlackBrush}" BorderThickness="2">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- Заголовок окна каталога -->
+                            <Border Grid.Row="0" Background="{StaticResource InkBlackBrush}" Padding="12,8">
+                                <DockPanel>
+                                    <TextBlock Text="CATALOG.DB // ПРЕСЕТЫ"
+                                               Foreground="{StaticResource SurfaceBgBrush}"
+                                               FontFamily="{StaticResource MonoFont}"
+                                               FontWeight="Bold"
+                                               FontSize="12"/>
+                                    <TextBlock DockPanel.Dock="Right"
+                                               HorizontalAlignment="Right"
+                                               Text="[□]"
+                                               Foreground="{StaticResource AcidLimeBrush}"
+                                               FontFamily="{StaticResource MonoFont}"
+                                               FontWeight="Bold"
+                                               FontSize="12"/>
+                                </DockPanel>
+                            </Border>
+
+                            <!-- Поиск и фильтры -->
+                            <StackPanel Grid.Row="1" Margin="12,12,12,8">
+                                <TextBlock Text="ПОИСК ПО НАЗВАНИЮ / ТЕГАМ" Style="{StaticResource FieldLabelStyle}"/>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Grid.Column="0"
+                                             Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                             Style="{StaticResource BrutalistTextBoxStyle}"/>
+                                    <Button Grid.Column="2"
+                                            Content="СБРОС"
+                                            Command="{Binding ResetFiltersCommand}"
+                                            Style="{StaticResource BrutalistSecondaryButtonStyle}"
+                                            Padding="10,6"/>
+                                </Grid>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="8"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+
+                                    <StackPanel Grid.Row="0" Grid.Column="0">
+                                        <TextBlock Text="ПЛАТФОРМА" Style="{StaticResource FieldLabelStyle}"/>
+                                        <ComboBox ItemsSource="{Binding PlatformFilterOptions}"
+                                                  SelectedValuePath="Value"
+                                                  DisplayMemberPath="Label"
+                                                  SelectedValue="{Binding FilterPlatform}"
+                                                  Style="{StaticResource BrutalistComboBoxStyle}"/>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Row="0" Grid.Column="2">
+                                        <TextBlock Text="ДВИЖОК" Style="{StaticResource FieldLabelStyle}"/>
+                                        <ComboBox ItemsSource="{Binding EngineFilterOptions}"
+                                                  SelectedValuePath="Value"
+                                                  DisplayMemberPath="Label"
+                                                  SelectedValue="{Binding FilterEngine}"
+                                                  Style="{StaticResource BrutalistComboBoxStyle}"/>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3">
+                                        <TextBlock Text="КАТЕГОРИЯ" Style="{StaticResource FieldLabelStyle}"/>
+                                        <ComboBox ItemsSource="{Binding CategoryFilterOptions}"
+                                                  SelectedValuePath="Value"
+                                                  DisplayMemberPath="Label"
+                                                  SelectedValue="{Binding FilterCategory}"
+                                                  Style="{StaticResource BrutalistComboBoxStyle}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+
+                            <!-- Список пресетов -->
+                            <ListBox Grid.Row="2"
+                                     ItemsSource="{Binding Presets}"
+                                     SelectedItem="{Binding SelectedItem}"
+                                     Background="Transparent"
+                                     BorderThickness="0,2,0,0"
+                                     BorderBrush="{StaticResource InkBlackBrush}"
+                                     Padding="10"
+                                     HorizontalContentAlignment="Stretch"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="Margin" Value="0,0,0,8"/>
+                                        <Setter Property="Padding" Value="0"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <Border x:Name="Card"
+                                                            Background="{StaticResource SurfaceBgBrush}"
+                                                            BorderBrush="{StaticResource InkBlackBrush}"
+                                                            BorderThickness="2"
+                                                            Padding="10,8"
+                                                            Cursor="Hand">
+                                                        <ContentPresenter/>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Card" Property="Background" Value="{StaticResource HoverSurfaceBrush}"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsSelected" Value="True">
+                                                            <Setter TargetName="Card" Property="Background" Value="{StaticResource InkBlackBrush}"/>
+                                                            <Setter Property="Foreground" Value="{StaticResource SurfaceBgBrush}"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                                <TextBlock Text="{Binding Name}"
+                                                           FontWeight="Bold"
+                                                           FontSize="13"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock FontFamily="{StaticResource MonoFont}"
+                                                           FontSize="11"
+                                                           Opacity="0.8"
+                                                           Margin="0,3,0,0">
+                                                    <Run Text="{Binding EngineLabel, Mode=OneWay}"/>
+                                                    <Run Text=" · "/>
+                                                    <Run Text="{Binding PlatformLabel, Mode=OneWay}"/>
+                                                    <Run Text=" · "/>
+                                                    <Run Text="{Binding CategoryLabel, Mode=OneWay}"/>
+                                                </TextBlock>
+                                            </StackPanel>
+
+                                            <Border Grid.Column="1"
+                                                    Background="{Binding LoadBadgeBrush}"
+                                                    BorderBrush="{StaticResource InkBlackBrush}"
+                                                    BorderThickness="1.5"
+                                                    Padding="7,3"
+                                                    VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding LoadBadgeText}"
+                                                           Foreground="{Binding LoadBadgeForeground}"
+                                                           FontFamily="{StaticResource MonoFont}"
+                                                           FontWeight="Bold"
+                                                           FontSize="11"/>
+                                            </Border>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- ПРАВАЯ ПАНЕЛЬ: СТУДИЯ ПРЕВЬЮ И PNG-МАСОК + РЕДАКТОР + КОНСОЛЬ БЮДЖЕТА -->
+                <Grid Grid.Column="2">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="198"/>
+                        <RowDefinition Height="12"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="12"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- ВЕРХНЯЯ КАРТОЧКА: ПРЕВЬЮ (MP4/PNG) И ГЕНЕРАТОР 512x512 PNG-МАСОК -->
+                    <Grid Grid.Row="0">
+                        <Border Background="{StaticResource InkBlackBrush}" Margin="4,4,-4,-4"/>
+                        <Border Background="{StaticResource SurfaceBgBrush}" BorderBrush="{StaticResource InkBlackBrush}" BorderThickness="2">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+
+                                <Border Grid.Row="0" Background="{StaticResource InkBlackBrush}" Padding="10,6">
+                                    <DockPanel>
+                                        <TextBlock Text="ASSET_PREVIEW // МЕДИА И ПРОЦЕДУРНАЯ PNG-МАСКА"
+                                                   Foreground="{StaticResource AcidLimeBrush}"
+                                                   FontFamily="{StaticResource MonoFont}"
+                                                   FontWeight="Bold"
+                                                   FontSize="11"/>
+                                        <TextBlock DockPanel.Dock="Right"
+                                                   HorizontalAlignment="Right"
+                                                   Text="DRAG &amp; DROP: .MP4 / .PNG / .PREFAB / .HLSL"
+                                                   Foreground="#CFCBC2"
+                                                   FontFamily="{StaticResource MonoFont}"
+                                                   FontSize="10"/>
+                                    </DockPanel>
+                                </Border>
+
+                                <Grid Grid.Row="1" Margin="12,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="154"/>
+                                        <ColumnDefinition Width="14"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Квадратный экран превью (видео или альфа-маска на тёмном фоне) -->
+                                    <Border Grid.Column="0"
+                                            Background="#0E0E12"
+                                            BorderBrush="{StaticResource InkBlackBrush}"
+                                            BorderThickness="2"
+                                            Width="150"
+                                            Height="150"
+                                            VerticalAlignment="Center">
+                                        <Grid>
+                                            <Image Source="{Binding PreviewImageSource}"
+                                                   Visibility="{Binding HasImagePreview, Converter={StaticResource BoolToVis}}"
+                                                   Stretch="Uniform"
+                                                   RenderOptions.BitmapScalingMode="HighQuality"/>
+                                            <MediaElement x:Name="PreviewVideoPlayer"
+                                                          Source="{Binding PreviewVideoUri}"
+                                                          Visibility="{Binding HasVideoPreview, Converter={StaticResource BoolToVis}}"
+                                                          LoadedBehavior="Play"
+                                                          UnloadedBehavior="Stop"
+                                                          IsMuted="True"
+                                                          Stretch="Uniform"
+                                                          MediaEnded="PreviewVideoPlayer_MediaEnded"/>
+                                        </Grid>
+                                    </Border>
+
+                                    <!-- Панель инструментов ассета справа -->
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding PreviewModeLabel}"
+                                                   FontFamily="{StaticResource MonoFont}"
+                                                   FontWeight="Bold"
+                                                   FontSize="12"
+                                                   Foreground="{StaticResource InkBlackBrush}"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="Экспортируйте готовую 512×512 PNG-маску с прозрачностью в Unity / UE5 или прикрепите своё видео/GIF превью (можно просто перетащить файл мышкой)."
+                                                   TextWrapping="Wrap"
+                                                   FontSize="12"
+                                                   Foreground="{StaticResource MutedInkBrush}"
+                                                   Margin="0,3,0,10"/>
+
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="8"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="8"/>
+                                                <RowDefinition Height="Auto"/>
+                                            </Grid.RowDefinitions>
+
+                                            <Button Grid.Row="0" Grid.Column="0"
+                                                    Content="В UNITY / UE5 (1 КЛИК) →"
+                                                    Command="{Binding ExportEngineBundleCommand}"
+                                                    Style="{StaticResource BrutalistPrimaryButtonStyle}"
+                                                    Padding="10,7"
+                                                    ToolTip="Автоматически экспортирует PNG-маску и скрипт прямо в папку Assets (Unity) или папку пакета (UE5)"/>
+                                            <Button Grid.Row="0" Grid.Column="2"
+                                                    Content="СКАНИРОВАТЬ ПАПКУ"
+                                                    Command="{Binding ScanFolderCommand}"
+                                                    Style="{StaticResource BrutalistSecondaryButtonStyle}"
+                                                    Padding="10,7"/>
+                                            <Button Grid.Row="2" Grid.Column="0"
+                                                    Content="ПРИКРЕПИТЬ MP4 / PNG"
+                                                    Command="{Binding AttachPreviewMediaCommand}"
+                                                    Style="{StaticResource BrutalistSecondaryButtonStyle}"
+                                                    Padding="10,7"/>
+                                            <Button Grid.Row="2" Grid.Column="2"
+                                                    Content="СОХРАНИТЬ PNG 512×512"
+                                                    Command="{Binding ExportPngMaskCommand}"
+                                                    Style="{StaticResource BrutalistSecondaryButtonStyle}"
+                                                    Padding="10,7"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Grid>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- КАРТОЧКА РЕДАКТОРА -->
+                    <Grid Grid.Row="2">
+                        <Border Background="{StaticResource InkBlackBrush}" Margin="4,4,-4,-4"/>
+                        <Border Background="{StaticResource SurfaceBgBrush}" BorderBrush="{StaticResource InkBlackBrush}" BorderThickness="2">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <!-- Заголовок инспектора -->
+                                <Border Grid.Row="0" Background="{StaticResource InkBlackBrush}" Padding="12,8">
+                                    <DockPanel>
+                                        <TextBlock Text="{Binding EditorHeaderText}"
+                                                   Foreground="{StaticResource SurfaceBgBrush}"
+                                                   FontFamily="{StaticResource MonoFont}"
+                                                   FontWeight="Bold"
+                                                   FontSize="12"/>
+                                        <TextBlock DockPanel.Dock="Right"
+                                                   HorizontalAlignment="Right"
+                                                   Text="EDIT_MODE"
+                                                   Foreground="{StaticResource HotPinkBrush}"
+                                                   FontFamily="{StaticResource MonoFont}"
+                                                   FontWeight="Bold"
+                                                   FontSize="11"/>
+                                    </DockPanel>
+                                </Border>
+
+                                <!-- Поля формы -->
+                                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="14,12">
+                                    <StackPanel>
+                                        <!-- Баннер ошибок валидации -->
+                                        <Border Visibility="{Binding HasValidationError, Converter={StaticResource BoolToVis}}"
+                                                Background="#FFF0F6"
+                                                BorderBrush="{StaticResource HotPinkBrush}"
+                                                BorderThickness="2"
+                                                Padding="10,8"
+                                                Margin="0,0,0,12">
+                                            <StackPanel>
+                                                <TextBlock Text="ОШИБКА ВАЛИДАЦИИ:"
+                                                           FontFamily="{StaticResource MonoFont}"
+                                                           FontWeight="Bold"
+                                                           FontSize="11"
+                                                           Foreground="{StaticResource HotPinkBrush}"/>
+                                                <TextBlock Text="{Binding ValidationErrorText}"
+                                                           TextWrapping="Wrap"
+                                                           FontSize="12"
+                                                           Foreground="{StaticResource InkBlackBrush}"
+                                                           Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <TextBlock Text="НАЗВАНИЕ СПЕЦЭФФЕКТА *" Style="{StaticResource FieldLabelStyle}"/>
+                                        <TextBox Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}"
+                                                 Style="{StaticResource BrutalistTextBoxStyle}"
+                                                 Margin="0,0,0,10"/>
+
+                                        <!-- 3 выпадающих списка: Движок / Платформа / Категория -->
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="ДВИЖОК" Style="{StaticResource FieldLabelStyle}"/>
+                                                <ComboBox ItemsSource="{Binding EngineOptions}"
+                                                          SelectedValuePath="Value"
+                                                          DisplayMemberPath="Label"
+                                                          SelectedValue="{Binding EditEngine}"
+                                                          Style="{StaticResource BrutalistComboBoxStyle}"/>
+                                            </StackPanel>
+
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="ЦЕЛЕВАЯ ПЛАТФОРМА" Style="{StaticResource FieldLabelStyle}"/>
+                                                <ComboBox ItemsSource="{Binding PlatformOptions}"
+                                                          SelectedValuePath="Value"
+                                                          DisplayMemberPath="Label"
+                                                          SelectedValue="{Binding EditPlatform}"
+                                                          Style="{StaticResource BrutalistComboBoxStyle}"/>
+                                            </StackPanel>
+
+                                            <StackPanel Grid.Column="4">
+                                                <TextBlock Text="КАТЕГОРИЯ" Style="{StaticResource FieldLabelStyle}"/>
+                                                <ComboBox ItemsSource="{Binding CategoryOptions}"
+                                                          SelectedValuePath="Value"
+                                                          DisplayMemberPath="Label"
+                                                          SelectedValue="{Binding EditCategory}"
+                                                          Style="{StaticResource BrutalistComboBoxStyle}"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <!-- Числовые параметры VFX -->
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="МАКС. ЧАСТИЦ" Style="{StaticResource FieldLabelStyle}"/>
+                                                <TextBox Text="{Binding EditMaxParticlesText, UpdateSourceTrigger=PropertyChanged}"
+                                                         Style="{StaticResource BrutalistTextBoxStyle}"/>
+                                            </StackPanel>
+
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="ДЛИТЕЛЬНОСТЬ (СЕК)" Style="{StaticResource FieldLabelStyle}"/>
+                                                <TextBox Text="{Binding EditDurationText, UpdateSourceTrigger=PropertyChanged}"
+                                                         Style="{StaticResource BrutalistTextBoxStyle}"/>
+                                            </StackPanel>
+
+                                            <StackPanel Grid.Column="4">
+                                                <TextBlock Text="СЛОИ OVERDRAW" Style="{StaticResource FieldLabelStyle}"/>
+                                                <TextBox Text="{Binding EditOverdrawText, UpdateSourceTrigger=PropertyChanged}"
+                                                         Style="{StaticResource BrutalistTextBoxStyle}"/>
+                                            </StackPanel>
+
+                                            <StackPanel Grid.Column="6">
+                                                <DockPanel>
+                                                    <TextBlock Text="ШЕЙДЕР (1–5)" Style="{StaticResource FieldLabelStyle}"/>
+                                                    <TextBlock Text="{Binding EditShaderComplexity}"
+                                                               DockPanel.Dock="Right"
+                                                               HorizontalAlignment="Right"
+                                                               FontFamily="{StaticResource MonoFont}"
+                                                               FontWeight="Bold"
+                                                               FontSize="12"
+                                                               Foreground="{StaticResource HotPinkBrush}"/>
+                                                </DockPanel>
+                                                <Slider Minimum="1"
+                                                        Maximum="5"
+                                                        TickFrequency="1"
+                                                        IsSnapToTickEnabled="True"
+                                                        Value="{Binding EditShaderComplexity}"
+                                                        Margin="0,6,0,0"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <!-- Настройка 3D-стиля и цвета спецэффекта -->
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="СТИЛЬ 3D-СПЕЦЭФФЕКТА" Style="{StaticResource FieldLabelStyle}"/>
+                                                <ComboBox ItemsSource="{Binding StyleOptions}"
+                                                          SelectedValuePath="Value"
+                                                          DisplayMemberPath="Label"
+                                                          SelectedValue="{Binding EditVisualStyle}"
+                                                          Style="{StaticResource BrutalistComboBoxStyle}"/>
+                                            </StackPanel>
+
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="ЦВЕТ ЭФФЕКТА (HEX + ПАЛИТРА)" Style="{StaticResource FieldLabelStyle}"/>
+                                                <DockPanel>
+                                                    <TextBox DockPanel.Dock="Left"
+                                                             Width="92"
+                                                             Text="{Binding EditPrimaryColorHex, UpdateSourceTrigger=PropertyChanged}"
+                                                             Style="{StaticResource BrutalistTextBoxStyle}"
+                                                             FontFamily="{StaticResource MonoFont}"
+                                                             Margin="0,0,8,0"/>
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Button Width="24" Height="24" Margin="0,0,4,0" Background="#B8FF00" BorderBrush="#111111" BorderThickness="2" Tag="#B8FF00" Click="ColorSwatch_Click" Cursor="Hand" ToolTip="Кислотный лайм"/>
+                                                        <Button Width="24" Height="24" Margin="0,0,4,0" Background="#FF2E88" BorderBrush="#111111" BorderThickness="2" Tag="#FF2E88" Click="ColorSwatch_Click" Cursor="Hand" ToolTip="Неоновый розовый"/>
+                                                        <Button Width="24" Height="24" Margin="0,0,4,0" Background="#00EEFF" BorderBrush="#111111" BorderThickness="2" Tag="#00EEFF" Click="ColorSwatch_Click" Cursor="Hand" ToolTip="Голографический циан"/>
+                                                        <Button Width="24" Height="24" Margin="0,0,4,0" Background="#FFB800" BorderBrush="#111111" BorderThickness="2" Tag="#FFB800" Click="ColorSwatch_Click" Cursor="Hand" ToolTip="Искры / огонь"/>
+                                                        <Button Width="24" Height="24" Margin="0,0,4,0" Background="#A855F7" BorderBrush="#111111" BorderThickness="2" Tag="#A855F7" Click="ColorSwatch_Click" Cursor="Hand" ToolTip="Портал / фиолет"/>
+                                                        <Button Width="24" Height="24" Background="#FFFFFF" BorderBrush="#111111" BorderThickness="2" Tag="#FFFFFF" Click="ColorSwatch_Click" Cursor="Hand" ToolTip="Белый свет"/>
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <TextBlock Text="ТЕГИ (ЧЕРЕЗ ЗАПЯТУЮ)" Style="{StaticResource FieldLabelStyle}"/>
+                                        <TextBox Text="{Binding EditTags, UpdateSourceTrigger=PropertyChanged}"
+                                                 Style="{StaticResource BrutalistTextBoxStyle}"
+                                                 Margin="0,0,0,10"/>
+
+                                        <TextBlock Text="ТЕХНИЧЕСКИЕ ЗАМЕТКИ" Style="{StaticResource FieldLabelStyle}"/>
+                                        <TextBox Text="{Binding EditNotes, UpdateSourceTrigger=PropertyChanged}"
+                                                 Style="{StaticResource BrutalistTextBoxStyle}"
+                                                 AcceptsReturn="True"
+                                                 TextWrapping="Wrap"
+                                                 VerticalContentAlignment="Top"
+                                                 Height="76"/>
+                                    </StackPanel>
+                                </ScrollViewer>
+
+                                <!-- Панель кнопок действий -->
+                                <Border Grid.Row="2" BorderBrush="{StaticResource InkBlackBrush}" BorderThickness="0,2,0,0" Background="{StaticResource PaperBgBrush}" Padding="14,10">
+                                    <DockPanel LastChildFill="False">
+                                        <Button DockPanel.Dock="Left"
+                                                Content="СОХРАНИТЬ  →"
+                                                Command="{Binding SavePresetCommand}"
+                                                Style="{StaticResource BrutalistPrimaryButtonStyle}"
+                                                Margin="0,0,10,0"/>
+                                        <Button DockPanel.Dock="Left"
+                                                Content="+ НОВЫЙ"
+                                                Command="{Binding NewPresetCommand}"
+                                                Style="{StaticResource BrutalistSecondaryButtonStyle}"
+                                                Margin="0,0,10,0"/>
+                                        <Button DockPanel.Dock="Left"
+                                                Content="↶ UNDO"
+                                                Command="{Binding UndoCommand}"
+                                                Style="{StaticResource BrutalistSecondaryButtonStyle}"
+                                                Margin="0,0,10,0"
+                                                ToolTip="Отменить последнее изменение (паттерн Хранитель)"/>
+                                        <Button DockPanel.Dock="Left"
+                                                Content="КОД (UNITY / UE5) →"
+                                                Click="ExportCodeButton_Click"
+                                                Style="{StaticResource BrutalistSecondaryButtonStyle}"
+                                                Margin="0,0,10,0"
+                                                ToolTip="Сгенерировать готовый C#-скрипт для Unity или HLSL для Unreal Engine 5"/>
+                                        <Button DockPanel.Dock="Left"
+                                                Content="ИМПОРТ (CS/HLSL)"
+                                                Command="{Binding ImportEngineCodeCommand}"
+                                                Style="{StaticResource BrutalistSecondaryButtonStyle}"
+                                                ToolTip="Импортировать пресет из файла Unity (.cs) или Unreal Engine 5 (.hlsl)"/>
+                                        <Button DockPanel.Dock="Right"
+                                                Content="УДАЛИТЬ"
+                                                Command="{Binding DeletePresetCommand}"
+                                                Style="{StaticResource BrutalistDangerButtonStyle}"/>
+                                    </DockPanel>
+                                </Border>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- НИЖНЯЯ КАРТОЧКА: РЕТРО-КОНСОЛЬ ОЦЕНКИ НАГРУЗКИ -->
+                    <Grid Grid.Row="4">
+                        <Border Background="{StaticResource InkBlackBrush}" Margin="4,4,-4,-4"/>
+                        <Border Background="{StaticResource ConsoleDarkBrush}" BorderBrush="{StaticResource HotPinkBrush}" BorderThickness="2">
+                            <StackPanel>
+                                <!-- Полоса SYSTEM в стиле второго референса -->
+                                <Border Background="{StaticResource HotPinkBrush}" Padding="12,6">
+                                    <DockPanel>
+                                        <TextBlock Text="SYSTEM // PERFORMANCE_BUDGET"
+                                                   Foreground="{StaticResource ConsoleDarkBrush}"
+                                                   FontFamily="{StaticResource MonoFont}"
+                                                   FontWeight="Black"
+                                                   FontSize="12"/>
+                                        <TextBlock DockPanel.Dock="Right"
+                                                   HorizontalAlignment="Right"
+                                                   Text="{Binding LoadLevelLabel}"
+                                                   Foreground="{StaticResource ConsoleDarkBrush}"
+                                                   FontFamily="{StaticResource MonoFont}"
+                                                   FontWeight="Bold"
+                                                   FontSize="12"/>
+                                    </DockPanel>
+                                </Border>
+
+                                <Grid Margin="14,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="16"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Крупный счётчик % -->
+                                    <Border Grid.Column="0" BorderBrush="{StaticResource HotPinkBrush}" BorderThickness="2" Padding="14,8" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding LoadPercentText}"
+                                                   Foreground="{Binding LoadMeterBrush}"
+                                                   FontFamily="{StaticResource MonoFont}"
+                                                   FontWeight="Bold"
+                                                   FontSize="24"/>
+                                    </Border>
+
+                                    <!-- Шкала батареи/бюджета и рекомендации -->
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding PlatformBudgetSummary}"
+                                                   Foreground="#CFCBC2"
+                                                   FontFamily="{StaticResource MonoFont}"
+                                                   FontSize="11"
+                                                   Margin="0,0,0,6"/>
+
+                                        <!-- Индикатор-батарея в стиле референса -->
+                                        <Border BorderBrush="#FAF9F6" BorderThickness="2" Background="#222226" Height="22" Padding="2">
+                                            <ProgressBar Minimum="0"
+                                                         Maximum="100"
+                                                         Value="{Binding LoadPercentClamped, Mode=OneWay}"
+                                                         Foreground="{Binding LoadMeterBrush}"
+                                                         Background="Transparent"
+                                                         BorderThickness="0"/>
+                                        </Border>
+
+                                        <TextBlock Text="{Binding RecommendationText}"
+                                                   Foreground="#FAF9F6"
+                                                   FontFamily="{StaticResource UiFont}"
+                                                   FontSize="12"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,8,0,0"/>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Grid>
+    </DockPanel>
+</Window>
